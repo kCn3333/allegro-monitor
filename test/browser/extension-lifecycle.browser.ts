@@ -21,12 +21,20 @@ interface Watched {
 }
 interface ExtensionState {
   token: string;
+  notificationSnooze: { duration: string; until: number | null };
   watched: Watched[];
   unread: Array<{ title: string }>;
 }
 
 async function state(popup: Page): Promise<ExtensionState> {
-  return popup.evaluate(() => (globalThis as any).chrome.storage.local.get({ token: "", watched: [], unread: [] }));
+  return popup.evaluate(() =>
+    (globalThis as any).chrome.storage.local.get({
+      token: "",
+      watched: [],
+      unread: [],
+      notificationSnooze: { duration: "hour", until: 0 },
+    }),
+  );
 }
 
 async function waitForWatch(popup: Page, monitorId: number, tabId: number | null) {
@@ -189,7 +197,14 @@ test("loaded MV3 lifecycle (production package without tabs)", {
     const id = new URL(worker.url()).hostname;
     // Read the native persisted state before startup presence can restore monitors from the backend.
     const persisted: ExtensionState = await worker
-      .evaluate(() => (globalThis as any).chrome.storage.local.get({ token: "", watched: [], unread: [] }))
+      .evaluate(() =>
+        (globalThis as any).chrome.storage.local.get({
+          token: "",
+          watched: [],
+          unread: [],
+          notificationSnooze: { duration: "hour", until: 0 },
+        }),
+      )
       .finally(releaseBackend);
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
@@ -316,6 +331,42 @@ test("loaded MV3 lifecycle (production package without tabs)", {
     assert.ok(calls.some((call) => call.path === "/api/extension/notifications/ack" && call.worker));
   });
 
+  await t.test("native notification snooze suppresses offers until manually resumed", async () => {
+    const notices = () => popup.evaluate(() => (globalThis as any).chrome.notifications.getAll());
+    const check = async () => {
+      await popup.locator('[data-tab="watched"]').click();
+      await popup.locator(`[data-check="${rootId}"]`).click();
+      await popupMessage(popup, "Sprawdzono");
+    };
+    await popup.locator('[data-tab="home"]').click();
+    await popup.locator("#snooze-duration").selectOption("forever");
+    await popupMessage(popup, "Powiadomienia wznowione");
+    await popup.locator('label[for="snooze-enabled"]').click();
+    await popupMessage(popup, "Powiadomienia uśpione");
+    await popup.reload();
+    assert.equal(await popup.locator("#snooze-enabled").isChecked(), true);
+    assert.deepEqual((await state(popup)).notificationSnooze, { duration: "forever", until: null });
+    const before = await notices();
+    const acknowledgments = calls.filter((call) => call.path.endsWith("/notifications/ack")).length;
+    offerIds.push(333333);
+    await check();
+    assert.deepEqual(await notices(), before, "muted offer must not create a native notification");
+    assert.ok((await state(popup)).unread.some((offer) => offer.title === "Book 333333"));
+    assert.ok(calls.filter((call) => call.path.endsWith("/notifications/ack")).length > acknowledgments);
+    await popup.locator('[data-tab="home"]').click();
+    await popup.locator('label[for="snooze-enabled"]').click();
+    await popupMessage(popup, "Powiadomienia wznowione");
+    offerIds.push(444444);
+    await check();
+    assert.ok(
+      Object.keys(await notices()).some((key) => !(key in before)),
+      "resume creates a native notification",
+    );
+    await popup.locator('[data-tab="home"]').click();
+    await popup.locator('label[for="snooze-enabled"]').click();
+    await popupMessage(popup, "Powiadomienia uśpione");
+  });
+
   await t.test("tab events report closure and recover the same search with a different native tab ID", async () => {
     const original = (await state(popup)).watched.find((watch) => watch.monitorId === rootId)!;
     await pages[0]!.close();
@@ -368,6 +419,7 @@ test("loaded MV3 lifecycle (production package without tabs)", {
       }
       await reloadedPopup.locator("#connected").waitFor();
       const reloaded = await state(reloadedPopup);
+      assert.deepEqual(reloaded.notificationSnooze, { duration: "forever", until: null });
       assert.equal(reloaded.token, token, "reloading after overwriting files preserves pairing");
       assert.deepEqual(
         reloaded.watched.map(({ monitorId, url }) => ({ monitorId, url })),
@@ -380,6 +432,8 @@ test("loaded MV3 lifecycle (production package without tabs)", {
       popup = restarted.popup;
       assert.equal(restarted.id, extensionId);
       assert.equal(restarted.persisted.token, token);
+      assert.deepEqual(restarted.persisted.notificationSnooze, { duration: "forever", until: null });
+      assert.equal(await popup.locator("#snooze-enabled").isChecked(), true);
       assert.deepEqual(
         restarted.persisted.watched.map(({ monitorId, url }) => ({ monitorId, url })),
         before.watched.map(({ monitorId, url }) => ({ monitorId, url })),

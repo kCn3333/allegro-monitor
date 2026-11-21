@@ -25,7 +25,14 @@ function synchronize(operation) {
 const backgroundPresence = () => reportPresence().catch(() => {});
 
 async function state() {
-  const current = await chrome.storage.local.get({ backendUrl: BACKEND_URL, token: "", watched: [], unread: [] });
+  const current = await chrome.storage.local.get({
+    backendUrl: BACKEND_URL,
+    token: "",
+    watched: [],
+    unread: [],
+    receivedThrough: null,
+    notificationSnooze: { duration: "hour", until: 0 },
+  });
   current.receivedThrough ??= Math.max(0, ...current.unread.map((item) => Number(item.eventId) || 0));
   return current;
 }

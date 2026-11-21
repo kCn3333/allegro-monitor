@@ -60,7 +60,14 @@ function harness(initial: any = {}) {
       local: {
         get: async (defaults: any) => {
           h.effects.push("storage.get");
-          return structuredClone({ ...defaults, ...saved });
+          return structuredClone(
+            Object.fromEntries(
+              Object.entries(defaults).map(([key, fallback]) => [
+                key,
+                Object.hasOwn(saved, key) ? saved[key] : fallback,
+              ]),
+            ),
+          );
         },
         set: async (patch: any) => {
           h.effects.push("storage.set");
