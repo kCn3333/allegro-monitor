@@ -42,7 +42,7 @@ function monitorCard(monitor: Monitor, exclusions: MonitorExclusion[]): string {
       </div></div>
       <div class="monitor-status"><span class="last-attempt">Ostatnia próba: ${date(monitor.lastCheckedAt)}</span>${monitor.lastCheckNewCount > 0 ? `<span class="new-count" title="Nowe w ostatnim sprawdzeniu">+${monitor.lastCheckNewCount}</span>` : ""}<span class="status-pill ${state.className}">${state.label}</span><form class="toggle-form" method="post" action="/monitors/${monitor.id}/toggle"><label class="switch" title="${monitor.enabled ? "Wstrzymaj monitor" : "Wznów monitor"}"><input type="checkbox" ${monitor.enabled ? "checked" : ""} aria-label="${monitor.enabled ? "Wstrzymaj monitor" : "Wznów monitor"}"><span></span></label></form></div>
     </div>
-    <p class="search-query">${esc(queryLabel(monitor.url))}</p>
+    <p class="search-query"><span class="search-query-label">Szukamy:</span> <strong>${esc(queryLabel(monitor.url))}</strong></p>
     <dl class="monitor-meta">
       <div><dt>Sprawdzanie</dt><dd>co ${monitor.intervalMinutes} min</dd></div>
       <div><dt>Śledzone pozycje</dt><dd>${monitor.currentListingsCount}</dd></div>
